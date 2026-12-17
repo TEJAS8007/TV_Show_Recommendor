@@ -9,13 +9,11 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# Load environment variables
-
+# Loading environment variables
 load_dotenv(BASE_DIR / ".env")
 
 
 # API configuration
-
 API_BASE_URL = os.getenv(
     "API_BASE_URL",
     "https://api.tvmaze.com"
@@ -24,22 +22,18 @@ API_BASE_URL = os.getenv(
 API_TIMEOUT = int(os.getenv("API_TIMEOUT", "10"))
 
 
-# Extraction configuration
-
+# Extraction configuration Indivisually
 MAX_PAGES = int(os.getenv("MAX_PAGES", "20"))
 
 TOP_N_SHOWS = int(os.getenv("TOP_N_SHOWS", "60"))
 
 
 # Retry configuration
-
 MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))
-
 RETRY_DELAY = int(os.getenv("RETRY_DELAY", "2"))
 
 
 # Rate limiting configuration
-
 RATE_LIMIT_CALLS = int(
     os.getenv("RATE_LIMIT_CALLS", "18")
 )
@@ -50,7 +44,6 @@ RATE_LIMIT_WINDOW = int(
 
 
 # Cache configuration
-
 USE_CACHE = (
     os.getenv("USE_CACHE", "False").strip().lower()
     == "true"
@@ -58,34 +51,27 @@ USE_CACHE = (
 
 
 # Logging configuration
-
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
 
-# Directory configuration
+# Directory configuration(DIrectory Creation)
 
 DATA_DIR = BASE_DIR / "data"
-
 RAW_DIR = DATA_DIR / "raw"
-
 PROCESSED_DIR = DATA_DIR / "processed"
-
 REPORTS_DIR = DATA_DIR / "reports"
 
 LOG_DIR = BASE_DIR / "logs"
 
 
 # Raw file configuration
-
 SHOWS_FILE = RAW_DIR / "shows.json"
-
 EPISODES_FILE = RAW_DIR / "episodes.json"
 
 CAST_FILE = RAW_DIR / "cast.json"
 
 
 # Log file configuration
-
 LOG_FILE = LOG_DIR / "pipeline.log"
 
 
