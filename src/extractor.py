@@ -1,11 +1,24 @@
+import time
+import math
+import requests
+
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+
 from src.logger import get_logger
+from src.exceptions import ExtractionError
 from src import config
+
+
+# Abstract Base Extractor
 
 class BaseExtractor(ABC):
 
-    def __init__(self,source_name):
+    def __init__(self, source_name):
+
         super().__init__()
+
         self.source_name = source_name
 
         self.logger = get_logger(
@@ -17,19 +30,22 @@ class BaseExtractor(ABC):
         pass
 
     def log_start(self):
+
         self.logger.info(
             "Starting extraction from %s",
             self.source_name
-        )    
+        )
 
-    def log_completion(self,records_count):
+    def log_completion(self, records_count):
+
         self.logger.info(
             "Extraction completed from %s. Records: %s",
             self.source_name,
             records_count
-        )    
+        )
 
-# TV Maze extractor class 
+
+# TVMaze Extractor Class
 
 class TVMazeExtractor(BaseExtractor):
 
@@ -56,6 +72,8 @@ class TVMazeExtractor(BaseExtractor):
             "TVMazeExtractor initialized successfully"
         )
 
+    # Read-only properties
+
     @property
     def base_url(self):
         return self.__base_url
@@ -72,6 +90,8 @@ class TVMazeExtractor(BaseExtractor):
     def use_cache(self):
         return self.__use_cache
 
+    # Return extractor configuration
+
     def get_configuration(self):
 
         return {
@@ -86,15 +106,213 @@ class TVMazeExtractor(BaseExtractor):
             "use_cache": self.__use_cache
         }
 
+    # Calculate exponential backoff and Retry-After delay
+
+    def _calculate_retry_delay(
+        self,
+        attempt,
+        retry_after=None
+    ):
+
+        delay = self.__retry_delay * (2 ** attempt)
+
+        if retry_after is not None:
+
+            try:
+
+                server_delay = float(retry_after)
+
+            except (ValueError, TypeError):
+
+                try:
+
+                    retry_date = parsedate_to_datetime(
+                        retry_after
+                    )
+
+                    if retry_date.tzinfo is None:
+
+                        retry_date = retry_date.replace(
+                            tzinfo=timezone.utc
+                        )
+
+                    server_delay = (
+                        retry_date -
+                        datetime.now(timezone.utc)
+                    ).total_seconds()
+
+                except (
+                    ValueError,
+                    TypeError,
+                    OverflowError
+                ):
+
+                    server_delay = 0
+
+            if math.isfinite(server_delay):
+
+                delay = max(delay, server_delay)
+
+        return delay
+
+    # Reusable API request method
+
+    def _request(
+        self,
+        endpoint,
+        params=None,
+        allow_not_found=False
+    ):
+
+        url = (
+            f"{self.__base_url}/"
+            f"{endpoint.lstrip('/')}"
+        )
+
+        total_attempts = self.__max_retries + 1
+
+        retryable_status_codes = {
+            429, 500, 502, 503, 504
+        }
+
+        for attempt in range(total_attempts):
+
+            self.logger.info(
+                "GET %s | Attempt %s/%s",
+                url,
+                attempt + 1,
+                total_attempts
+            )
+
+            retry_after = None
+
+            try:
+
+                response = requests.get(
+                    url,
+                    params=params,
+                    timeout=self.__timeout
+                )
+
+            except (
+                requests.exceptions.Timeout,
+                requests.exceptions.ConnectionError
+            ) as e:
+
+                failure = e
+
+            except requests.exceptions.RequestException as e:
+
+                raise ExtractionError(
+                    f"Request failed for {url}"
+                ) from e
+
+            else:
+
+                status = response.status_code
+
+                # Handle an explicitly allowed 404
+
+                if status == 404 and allow_not_found:
+
+                    self.logger.info(
+                        "Resource not found: %s",
+                        url
+                    )
+
+                    return None
+
+                # Handle retryable HTTP errors
+
+                if status in retryable_status_codes:
+
+                    retry_after = response.headers.get(
+                        "Retry-After"
+                    )
+
+                    failure = requests.exceptions.HTTPError(
+                        f"HTTP {status}",
+                        response=response
+                    )
+
+                else:
+
+                    # Handle non-retryable HTTP errors
+
+                    try:
+
+                        response.raise_for_status()
+
+                    except requests.exceptions.HTTPError as e:
+
+                        raise ExtractionError(
+                            f"HTTP {status} for {url}"
+                        ) from e
+
+                    # Convert JSON response into Python data
+
+                    try:
+
+                        data = response.json()
+
+                    except ValueError as e:
+
+                        raise ExtractionError(
+                            f"Invalid JSON received from {url}"
+                        ) from e
+
+                    self.logger.info(
+                        "Request successful: %s",
+                        url
+                    )
+
+                    return data
+
+            # Stop if all attempts are exhausted
+
+            if attempt == total_attempts - 1:
+
+                self.logger.error(
+                    "All attempts failed for %s",
+                    url
+                )
+
+                raise ExtractionError(
+                    f"Request failed after "
+                    f"{total_attempts} attempts: {url}"
+                ) from failure
+
+            # Calculate waiting time before retry
+
+            delay = self._calculate_retry_delay(
+                attempt,
+                retry_after
+            )
+
+            self.logger.warning(
+                "Request failed: %s | Retrying in %s seconds",
+                failure,
+                delay
+            )
+
+            time.sleep(delay)
+
+    # Extract shows from TVMaze API
+
     def extract(self):
 
         self.log_start()
 
-        self.logger.info(
-            "Extraction engine is under development"
+        data = self._request(
+            "/shows",
+            params={"page": 0}
         )
 
-        data = []
+        if not isinstance(data, list):
+
+            raise ExtractionError(
+                "Expected a list of shows"
+            )
 
         self.log_completion(len(data))
 
