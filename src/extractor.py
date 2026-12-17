@@ -3,6 +3,7 @@ import math
 import requests
 
 from abc import ABC, abstractmethod
+from collections import deque
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -64,6 +65,7 @@ class TVMazeExtractor(BaseExtractor):
 
         self.__rate_limit_calls = config.RATE_LIMIT_CALLS
         self.__rate_limit_window = config.RATE_LIMIT_WINDOW
+        self.__request_timestamps = deque()
 
         self.__top_n_shows = config.TOP_N_SHOWS
         self.__use_cache = config.USE_CACHE
@@ -155,6 +157,53 @@ class TVMazeExtractor(BaseExtractor):
 
         return delay
 
+    # Enforce API rate limit using a sliding window
+
+    def _enforce_rate_limit(self):
+
+        while True:
+
+            current_time = time.monotonic()
+
+            # Remove expired request timestamps
+
+            while (
+                self.__request_timestamps
+                and current_time - self.__request_timestamps[0]
+                >= self.__rate_limit_window
+            ):
+
+                self.__request_timestamps.popleft()
+
+            # Check if another request is allowed
+
+            if (
+                len(self.__request_timestamps)
+                < self.__rate_limit_calls
+            ):
+
+                self.__request_timestamps.append(
+                    current_time
+                )
+
+                return
+
+            # Calculate required waiting time
+
+            oldest_request = self.__request_timestamps[0]
+
+            wait_time = (
+                self.__rate_limit_window
+                - (current_time - oldest_request)
+            )
+
+            self.logger.warning(
+                "Rate limit reached. Waiting %.2f seconds",
+                wait_time
+            )
+
+            time.sleep(wait_time)
+
     # Reusable API request method
 
     def _request(
@@ -187,6 +236,10 @@ class TVMazeExtractor(BaseExtractor):
             retry_after = None
 
             try:
+
+                # Enforce rate limit before every API attempt
+
+                self._enforce_rate_limit()
 
                 response = requests.get(
                     url,
