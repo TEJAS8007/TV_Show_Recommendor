@@ -85,6 +85,6 @@ print("Extracted data:", data)
 print("Total records:", len(data))
 
 assert isinstance(data, list)
-assert len(data) == 0
+assert len(data) > 0
 
 logger.info("All TVMazeExtractor tests completed")
