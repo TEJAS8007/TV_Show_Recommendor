@@ -351,22 +351,56 @@ class TVMazeExtractor(BaseExtractor):
             time.sleep(delay)
 
     # Extract shows from TVMaze API
-
+    # Extract shows using pagination and deduplication
     def extract(self):
-
         self.log_start()
 
-        data = self._request(
-            "/shows",
-            params={"page": 0}
-        )
+        unique_shows = {}
+        total_records = 0
+        duplicate_records = 0
 
-        if not isinstance(data, list):
+        for page in range(self.__max_pages):
+            self.logger.info("Extracting page %s", page)
 
-            raise ExtractionError(
-                "Expected a list of shows"
+            data = self._request(
+                "/shows",
+                params={"page": page},
+                allow_not_found=True
             )
 
-        self.log_completion(len(data))
+            # HTTP 404 indicates end of pagination
+            if data is None:
+                self.logger.info("End of pagination at page %s", page)
+                break
 
-        return data
+            # Validate API response
+            if not isinstance(data, list):
+                raise ExtractionError(f"Expected a list on page {page}")
+
+            total_records += len(data)
+
+            # Deduplicate using show ID
+            for show in data:
+                if (
+                    not isinstance(show, dict)
+                    or type(show.get("id")) is not int
+                ):
+                    raise ExtractionError(f"Invalid show record on page {page}")
+
+                show_id = show["id"]
+
+                if show_id in unique_shows:
+                    duplicate_records += 1
+
+                unique_shows[show_id] = show
+
+            self.logger.info("Page %s extracted. Records: %s", page, len(data))
+
+        final_shows = list(unique_shows.values())
+
+        self.logger.info("Total extracted records: %s", total_records)
+        self.logger.info("Duplicate records removed: %s", duplicate_records)
+
+        self.log_completion(len(final_shows))
+
+        return final_shows
